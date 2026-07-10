@@ -17,6 +17,19 @@
   var sb = null;      // cliente supabase
   var sesion = null;  // sesión activa
 
+  // los usuarios cortos (sin @) se convierten en usuario@trota.mx
+  var DOMINIO_USUARIOS = 'trota.mx';
+  function normalizarUsuario(v){
+    v = String(v == null ? '' : v).trim().toLowerCase();
+    if(v && v.indexOf('@') === -1) v += '@' + DOMINIO_USUARIOS;
+    return v;
+  }
+  function nombreCorto(email){
+    return email.slice(-(DOMINIO_USUARIOS.length + 1)) === '@' + DOMINIO_USUARIOS
+      ? email.slice(0, email.length - DOMINIO_USUARIOS.length - 1)
+      : email;
+  }
+
   // ---------- Estado ----------
   var datos = { saldoInicial: 0, movimientos: [] };
   var hoy = fechaLocalISO(new Date());
@@ -678,13 +691,15 @@
         if(!res.data){
           sb.auth.signOut();
           sesion = null;
-          mostrarLogin('Tu cuenta (' + s.user.email + ') no tiene acceso a la caja. Pide que agreguen tu correo en trota_usuarios.');
+          mostrarLogin('Tu cuenta (' + s.user.email + ') no tiene acceso a la caja. Pide a un socio que te agregue desde «Usuarios».');
           return null;
         }
         // 2) cargar datos
         return cargarRemoto().then(function(){
           ocultarLogin();
           $('btnSalir').hidden = false;
+          $('btnUsuarios').hidden = false;
+          $('sepUsuarios').hidden = false;
           revisarImportacionLocal();
           pintar();
         });
@@ -697,8 +712,9 @@
 
   $('formLogin').addEventListener('submit', function(ev){
     ev.preventDefault();
-    var email = $('loginEmail').value.trim().toLowerCase();
+    var email = normalizarUsuario($('loginEmail').value);
     var pass = $('loginPass').value;
+    if(!email){ mostrarLogin('Escribe tu usuario.'); return; }
     loginCargando('Entrando…');
     sb.auth.signInWithPassword({ email: email, password: pass })
       .then(function(res){
@@ -767,6 +783,103 @@
     }catch(e){ /* datos locales ilegibles: no estorbar */ }
   }
 
+  // ---------- Usuarios (solo modo online) ----------
+  // Alta: se crea la cuenta (signUp con un cliente aparte para no tocar la
+  // sesión actual) y se agrega el correo a trota_usuarios (la lista que da
+  // acceso). Baja: se quita de la lista; la cuenta queda sin acceso a nada.
+  var dlgUsuarios = $('dlgUsuarios');
+
+  function pintarUsuarios(lista){
+    var cont = $('listaUsuarios');
+    cont.innerHTML = '';
+    lista.forEach(function(u){
+      var fila = document.createElement('div');
+      fila.className = 'usuario-fila';
+      var nombre = document.createElement('span');
+      nombre.textContent = nombreCorto(u.email);
+      nombre.title = u.email;
+      fila.appendChild(nombre);
+      if(sesion && u.email === normalizarUsuario(sesion.user.email)){
+        var tu = document.createElement('span');
+        tu.className = 'usuario-tu';
+        tu.textContent = 'tú';
+        fila.appendChild(tu);
+      }else{
+        var quitar = document.createElement('button');
+        quitar.className = 'usuario-quitar';
+        quitar.setAttribute('aria-label','Quitar acceso a ' + u.email);
+        quitar.textContent = '✕';
+        quitar.addEventListener('click', function(){
+          if(!confirm('¿Quitar el acceso de ' + nombreCorto(u.email) + '? Ya no podrá entrar a la caja.')) return;
+          conOp(sb.from('trota_usuarios').delete().eq('email', u.email)
+            .then(function(res){
+              if(res.error) throw res.error;
+              return abrirUsuarios();
+            })
+            .catch(function(err){ $('usuariosError').textContent = 'No se pudo quitar. ' + errorLegible(err); }));
+        });
+        fila.appendChild(quitar);
+      }
+      cont.appendChild(fila);
+    });
+  }
+
+  function abrirUsuarios(){
+    $('usuariosError').textContent = '';
+    return sb.from('trota_usuarios').select('email').order('email',{ascending:true})
+      .then(function(res){
+        if(res.error) throw res.error;
+        pintarUsuarios(res.data || []);
+        if(!dlgUsuarios.open && dlgUsuarios.showModal) dlgUsuarios.showModal();
+      })
+      .catch(function(err){ alert('No se pudo consultar la lista de usuarios.\n' + errorLegible(err)); });
+  }
+
+  $('btnUsuarios').addEventListener('click', function(){ abrirUsuarios(); });
+  $('btnUsuariosCerrar').addEventListener('click', function(){
+    $('inpNuevoUsuario').value = ''; $('inpNuevaClave').value = '';
+    if(dlgUsuarios.close) dlgUsuarios.close();
+  });
+
+  $('btnAgregarUsuario').addEventListener('click', function(){
+    var email = normalizarUsuario($('inpNuevoUsuario').value);
+    var clave = $('inpNuevaClave').value;
+    var err = $('usuariosError');
+    err.textContent = '';
+    if(!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){ err.textContent = 'Escribe un usuario (p. ej. "marta") o un correo válido.'; return; }
+    if(clave.length < 8){ err.textContent = 'La contraseña debe tener al menos 8 caracteres.'; return; }
+    var btn = $('btnAgregarUsuario');
+    btn.disabled = true;
+    // cliente aparte: signUp iniciaría sesión como el usuario nuevo y nos sacaría
+    var sbAlta = supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+    var avisoConfirmacion = false, avisoYaExistia = false;
+    conOp(sbAlta.auth.signUp({ email: email, password: clave })
+      .then(function(res){
+        if(res.error){
+          if(/already registered/i.test(res.error.message || '')){ avisoYaExistia = true; return null; } // la cuenta ya existía: solo dar acceso
+          if(/Signups not allowed/i.test(res.error.message || '')) throw new Error('El registro está desactivado en Supabase. Actívalo en Authentication → Sign In / Providers → Email → "Allow new users to sign up".');
+          throw res.error;
+        }
+        if(res.data && res.data.user && !res.data.session) avisoConfirmacion = true;
+        return null;
+      })
+      .then(function(){
+        return sb.from('trota_usuarios').insert({ email: email });
+      })
+      .then(function(res){
+        if(res.error && res.error.code !== '23505') throw res.error; // 23505: ya estaba en la lista
+        $('inpNuevoUsuario').value = ''; $('inpNuevaClave').value = '';
+        if(avisoConfirmacion){
+          alert('Usuario agregado, pero Supabase le envió un correo de confirmación y no podrá entrar hasta confirmarlo.\nPara que esto no haga falta: Authentication → Sign In / Providers → Email → desactiva "Confirm email".');
+        }else if(avisoYaExistia){
+          alert('Esa cuenta ya existía, así que solo se le dio acceso a la caja. Conserva su contraseña anterior (la que escribiste aquí no se usó).');
+        }
+        return abrirUsuarios();
+      })
+      .catch(function(err2){ err.textContent = 'No se pudo agregar. ' + errorLegible(err2); })
+      .then(function(){ btn.disabled = false; }));
+  });
+
   // ---------- Arranque ----------
   llenarCategorias('ingreso');
   // el logo del login reusa el data-URI del header (para no duplicarlo)
@@ -788,6 +901,8 @@
         if(evento === 'SIGNED_OUT' && sesion){
           sesion = null;
           $('btnSalir').hidden = true;
+          $('btnUsuarios').hidden = true;
+          $('sepUsuarios').hidden = true;
           mostrarLogin('Tu sesión terminó. Vuelve a entrar.');
         }
       });

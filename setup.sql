@@ -1,26 +1,31 @@
 -- ============================================================
 --  Trota · Control de Caja — base de datos
---  1) Cambia el correo de ejemplo de la sección 1 por el tuyo.
---  2) Pega y corre COMPLETO en Supabase → SQL Editor → Run.
+--  Pega y corre COMPLETO en Supabase → SQL Editor → Run.
 --  Es seguro correrlo más de una vez.
 --
 --  IMPORTANTE (hazlo también, en el dashboard):
 --  Authentication → Sign In / Providers → Email →
---  DESACTIVA "Allow new users to sign up".
---  Los usuarios se crean a mano en Authentication → Add user.
+--  DESACTIVA "Confirm email" (y deja "Allow new users to
+--  sign up" ACTIVADO). Así los usuarios que agregues desde la
+--  app pueden entrar de inmediato, sin correo de confirmación.
+--  La protección real es la lista trota_usuarios de abajo:
+--  quien no esté ahí no ve nada, aunque cree una cuenta.
 -- ============================================================
 
 -- 1) Correos con acceso a la caja (en minúsculas).
---    Para dar acceso a alguien: agrega su correo aquí (o corre el
---    insert en el SQL Editor) y crea su usuario en Authentication.
+--    El usuario inicial es trota@trota.mx (en la app basta
+--    escribir "trota"). Los demás se agregan desde la app.
 create table if not exists public.trota_usuarios (
   email text primary key,
   constraint email_minusculas check (email = lower(email))
 );
 
 insert into public.trota_usuarios (email) values
-  ('cambia-este-correo@ejemplo.com')
+  ('trota@trota.mx')
 on conflict do nothing;
+
+-- limpieza de un usuario de sonda creado durante las pruebas
+delete from auth.users where email = 'sonda-borrame@trota.mx';
 
 -- 2) Movimientos de la caja
 create table if not exists public.trota_movimientos (
@@ -61,6 +66,19 @@ drop policy if exists "ver mi acceso" on public.trota_usuarios;
 create policy "ver mi acceso" on public.trota_usuarios
   for select to authenticated
   using (lower(email) = lower(coalesce(auth.jwt() ->> 'email', '')));
+
+-- los usuarios autorizados administran la lista desde la app
+drop policy if exists "leer usuarios" on public.trota_usuarios;
+create policy "leer usuarios" on public.trota_usuarios
+  for select to authenticated using (public.trota_autorizado());
+
+drop policy if exists "agregar usuarios" on public.trota_usuarios;
+create policy "agregar usuarios" on public.trota_usuarios
+  for insert to authenticated with check (public.trota_autorizado());
+
+drop policy if exists "quitar usuarios" on public.trota_usuarios;
+create policy "quitar usuarios" on public.trota_usuarios
+  for delete to authenticated using (public.trota_autorizado());
 
 drop policy if exists "leer movimientos" on public.trota_movimientos;
 create policy "leer movimientos" on public.trota_movimientos

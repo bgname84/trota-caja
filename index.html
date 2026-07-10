@@ -282,6 +282,22 @@
   }
   .import-banner button.si{ background:var(--tinta); color:var(--blanco); border-color:var(--tinta); font-weight:600; }
 
+  /* ---------- Diálogo de usuarios ---------- */
+  .lista-usuarios{ margin:4px 0 14px; border:1px solid var(--borde); border-radius:10px; overflow:hidden; }
+  .usuario-fila{
+    display:flex; align-items:center; justify-content:space-between; gap:8px;
+    padding:9px 12px; border-bottom:1px solid var(--borde); font-size:14px;
+  }
+  .usuario-fila:last-child{ border-bottom:0; }
+  .usuario-tu{
+    font-size:11px; color:var(--gris); border:1px solid var(--borde);
+    border-radius:99px; padding:2px 8px; text-transform:uppercase; letter-spacing:.05em;
+  }
+  .usuario-quitar{
+    border:0; background:none; color:var(--gris); font-size:15px; padding:8px; line-height:1; border-radius:8px;
+  }
+  .usuario-quitar:hover{ color:var(--blanco); background:var(--rojo); }
+
   /* ---------- Nota de datos según modo ---------- */
   footer .solo-local{ display:none; }
   body.modo-local footer .solo-local{ display:inline; }
@@ -299,7 +315,7 @@
     <h1>Control de Caja</h1>
     <div class="login-sub">Entra con tu usuario autorizado</div>
     <form id="formLogin">
-      <input type="email" id="loginEmail" placeholder="Correo" required autocomplete="username" autocapitalize="none">
+      <input type="text" id="loginEmail" placeholder="Usuario" required autocomplete="username" autocapitalize="none" spellcheck="false">
       <input type="password" id="loginPass" placeholder="Contraseña" required autocomplete="current-password">
       <button type="submit" class="entrar">Entrar</button>
     </form>
@@ -405,6 +421,7 @@
     <span class="solo-online">Los datos se guardan online; solo entran usuarios autorizados.</span>
   </div>
   <div class="datos-links">
+    <button id="btnUsuarios" hidden>Usuarios</button><span id="sepUsuarios" hidden> · </span>
     <button id="btnRespaldo">Respaldar datos</button> ·
     <button id="btnRestaurar">Restaurar respaldo</button>
     <input type="file" id="inpRestaurar" accept=".json,application/json" hidden>
@@ -419,6 +436,21 @@
   <div class="form-botones">
     <button class="guardar" id="btnSaldoOk">Guardar</button>
     <button class="cancelar" id="btnSaldoCancel">Cancelar</button>
+  </div>
+</dialog>
+
+<dialog id="dlgUsuarios">
+  <h3>Usuarios de la caja</h3>
+  <p>Todos ven y capturan lo mismo. Un usuario corto (p. ej. <b>marta</b>) se guarda como marta@trota.mx; también puedes usar un correo completo.</p>
+  <div id="listaUsuarios" class="lista-usuarios"></div>
+  <label for="inpNuevoUsuario" style="font-size:12px;color:var(--gris)">Nuevo usuario</label>
+  <input type="text" id="inpNuevoUsuario" autocapitalize="none" spellcheck="false" placeholder="usuario o correo">
+  <label for="inpNuevaClave" style="font-size:12px;color:var(--gris);display:block;margin-top:8px">Su contraseña (mínimo 8 caracteres)</label>
+  <input type="text" id="inpNuevaClave" autocapitalize="none" spellcheck="false" placeholder="contraseña">
+  <div class="login-error" id="usuariosError" style="min-height:16px;font-size:12px;color:var(--rojo);margin-top:8px"></div>
+  <div class="form-botones">
+    <button class="guardar" id="btnAgregarUsuario">Agregar</button>
+    <button class="cancelar" id="btnUsuariosCerrar">Cerrar</button>
   </div>
 </dialog>
 
